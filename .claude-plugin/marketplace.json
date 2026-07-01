@@ -1,0 +1,13 @@
+{
+  "name": "persona",
+  "owner": { "name": "Zhanliang Liu" },
+  "description": "A collection of thinking-framework persona skills distilled from public figures — mental models, decision heuristics, expression DNA.",
+  "plugins": [
+    {
+      "name": "persona",
+      "source": ".",
+      "description": "All persona skills. Activate a perspective like /persona:cheng-lesong.",
+      "version": "0.1.0"
+    }
+  ]
+}

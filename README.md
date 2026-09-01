@@ -60,16 +60,25 @@ persona/
 ```sh
 bun tools/sample-private-corpus.mjs /private/config/sample.json
 bun tools/build-blind-eval.mjs /private/config/blind.json
+bun tools/build-decision-holdout.mjs /private/config/holdout.json
+bun tools/build-decision-fidelity-eval.mjs /private/config/fidelity.json
+bun tools/summarize-decision-fidelity.mjs /private/config/fidelity-result.json
 bun tools/validate-pilot-manifest.mjs /private/pilot-manifest.json
 bun test
 ```
 
 `sample-private-corpus` 分开抽取按年份分层的直聊本人文本、跨群自包含文本和少量直聊上下文
-窗口，并过滤常见通知、会议邀请、链接和凭据样式。它按 `target_direction` 再次过滤输入，并按
+窗口，并过滤常见通知、会议邀请、链接和凭据样式。可选的 `group_context_files`
+与 `target_sender_id` 会从明确物化的主要群中抽取带相邻对话的决策链，按群设置上限并避免
+重叠窗口。它按 `target_direction` 再次过滤输入，并按
 工具自身位置解析真实仓库根目录，拒绝把输出写进仓库。
 
 `build-blind-eval` 使用固定 seed 生成平衡 A/B 与独立答案键；模型调用和评分仍由上层私有流程
-负责。`pilot-manifest.schema.json` 定义从 `source-ready` 到 `published` 的最小状态机，
+负责。决策链评测先从预留、未参与 Persona 提炼的群聊上下文中隐藏目标回复，
+分离保存预测题与真实参考；然后与平衡 A/B 答案组合为忠实度评分包，最后按预先声明的
+最低 Persona 胜场和最大硬门失败数解盲。真实参考、A/B 映射和私有输出始终留在 Git 外。
+配置中可用 `redact_terms` 在生成题目和参考前将已知人名、公司和项目词替换为通用占位符。
+`pilot-manifest.schema.json` 定义从 `source-ready` 到 `published` 的最小状态机，
 validator 额外检查每个状态所需的人类确认和评测证据。
 `published` 状态必须同时提供已发布标志和不可变 Agent version。
 

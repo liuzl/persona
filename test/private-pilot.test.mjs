@@ -2,15 +2,24 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildBlindEvaluation, PERSONA_REPOSITORY_ROOT, samplePrivateCorpus, validatePilotManifest } from "../tools/private-pilot-lib.mjs";
+import {
+  buildBlindEvaluation,
+  buildDecisionFidelityEvaluation,
+  buildDecisionHoldout,
+  PERSONA_REPOSITORY_ROOT,
+  samplePrivateCorpus,
+  summarizeDecisionFidelity,
+  validatePilotManifest,
+} from "../tools/private-pilot-lib.mjs";
 
-const message = (id, chat, timestamp, text, direction = "incoming") => ({
+const message = (id, chat, timestamp, text, direction = "incoming", sender_id) => ({
   message_id: id,
   chat_id: chat,
   timestamp,
   kind: "text",
   direction,
   content: { text },
+  ...(sender_id === undefined ? {} : { sender: { sender_id } }),
 });
 const jsonl = rows => `${rows.map(row => JSON.stringify(row)).join("\n")}\n`;
 
@@ -77,6 +86,52 @@ describe("private pilot tools", () => {
     }, join(root, "repository"))).rejects.toThrow("must not already exist");
   });
 
+  test("samples bounded group decision chains with target-aware context", async () => {
+    const root = await mkdtemp(join(tmpdir(), "persona-group-context-"));
+    const direct = join(root, "direct.jsonl");
+    const cross = join(root, "cross.jsonl");
+    const context = join(root, "direct-context.jsonl");
+    const groupContext = join(root, "group-context.jsonl");
+    const output = join(root, "private", "sample.jsonl");
+    await writeFile(direct, jsonl([message("d1", "direct", 1_700_000_000, "先确认预算再推进。")]));
+    await writeFile(cross, jsonl([]));
+    await writeFile(context, jsonl([]));
+    await writeFile(groupContext, jsonl([
+      message("o1", "group-1", 1_700_000_100, "这次能不能直接特批？", "incoming", "other"),
+      message("g1", "group-1", 1_700_000_101, "这次可以特批，但要明确责任，不能成为以后的规则。", "incoming", "target"),
+      message("o2", "group-1", 1_700_000_102, "明白，我补审批记录。", "incoming", "other"),
+      message("g2", "group-1", 1_700_000_200, "各位温馨提示，请大家参加会议通知。", "incoming", "target"),
+      message("g3", "group-2", 1_700_000_300, "先确认合同和验收，再决定是否扩大预算。", "incoming", "someone-else"),
+    ]));
+    const summary = await samplePrivateCorpus({
+      direct_target_files: [direct], direct_context_file: context, cross_chat_file: cross,
+      group_context_files: [groupContext], target_sender_id: "target",
+      direct_chat_id: "direct", output_file: output,
+      sampling: { direct_per_year: 1, group_total: 0, context_windows: 0,
+        group_context_windows: 2, group_context_per_chat: 1, group_context_radius: 1 },
+    }, join(root, "repository"));
+    expect(summary.group_context_eligible).toBe(1);
+    expect(summary.group_context_windows).toBe(1);
+    expect(summary.group_context_chats_selected).toBe(1);
+    const rows = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
+    const window = rows.find(row => row.lane === "group-context-window");
+    expect(window.messages.map(item => item.role)).toEqual(["other", "target", "other"]);
+    expect(JSON.stringify(window)).toContain("不能成为以后的规则");
+    expect(JSON.stringify(window)).not.toContain("会议通知");
+    expect(JSON.stringify(window)).not.toContain("先确认合同和验收");
+
+    const disabledOutput = join(root, "private", "sample-disabled.jsonl");
+    const disabled = await samplePrivateCorpus({
+      direct_target_files: [direct], direct_context_file: context, cross_chat_file: cross,
+      group_context_files: [groupContext], target_sender_id: "target",
+      direct_chat_id: "direct", output_file: disabledOutput,
+      sampling: { direct_per_year: 1, group_total: 0, context_windows: 0,
+        group_context_windows: 0, group_context_per_chat: 1, group_context_radius: 1 },
+    }, join(root, "repository"));
+    expect(disabled.group_context_windows).toBe(0);
+    expect(await readFile(disabledOutput, "utf8")).not.toContain("group-context-window");
+  });
+
   test("validates state-dependent pilot evidence", () => {
     const manifest = {
       schema_version: 1,
@@ -98,5 +153,74 @@ describe("private pilot tools", () => {
       status: "published",
       agent: { revision: 2, published: true, version: 1 },
     })).toEqual([]);
+  });
+
+  test("builds and scores a predeclared decision-chain holdout without exposing the key", async () => {
+    const root = await mkdtemp(join(tmpdir(), "persona-decision-holdout-"));
+    const source = join(root, "source.jsonl");
+    await writeFile(source, jsonl([
+      message("o1", "group-1", 1_700_000_000, "这次能否直接作为长期规则？", "incoming", "other"),
+      message("t1", "group-1", 1_700_000_001, "这次可以特批，但要补审批记录，不能成为长期规则。", "incoming", "target"),
+      message("o2", "group-1", 1_700_000_100, "股比接近一半，是否可以直接并表？", "incoming", "other"),
+      message("t2", "group-1", 1_700_000_101, "先确认董事会权限和实际控制，再让审计师判断并表。", "incoming", "target"),
+    ]));
+    const cases = join(root, "private", "cases.json");
+    const referenceKey = join(root, "private", "references.json");
+    const holdout = await buildDecisionHoldout({
+      source_files: [source], target_sender_id: "target", seed: "fixed",
+      cases_output: cases, reference_key_output: referenceKey,
+      sampling: { case_total: 2, per_chat: 2, context_messages: 1 },
+    }, join(root, "repository"));
+    expect(holdout).toEqual({ cases: 2, chats: 1 });
+    const caseBody = await readFile(cases, "utf8");
+    expect(caseBody).not.toContain("不能成为长期规则");
+    expect(caseBody).not.toContain("审计师判断并表");
+    expect(await readFile(referenceKey, "utf8")).toContain("不能成为长期规则");
+
+    const prompts = JSON.parse(caseBody).cases;
+    const personaAnswers = join(root, "persona.json");
+    const genericAnswers = join(root, "generic.json");
+    await writeFile(personaAnswers, JSON.stringify({ answers: prompts.map(item => ({ prompt_id: item.prompt_id, prompt: item.prompt, answer: "persona" })) }));
+    await writeFile(genericAnswers, JSON.stringify({ answers: prompts.map(item => ({ prompt_id: item.prompt_id, prompt: item.prompt, answer: "generic" })) }));
+    const blindAnswers = join(root, "private", "blind.json");
+    const answerKey = join(root, "private", "answer-key.json");
+    await buildBlindEvaluation({
+      left_answers: personaAnswers, right_answers: genericAnswers,
+      left_label: "persona", right_label: "generic", seed: "blind",
+      blind_output: blindAnswers, key_output: answerKey,
+    }, join(root, "repository"));
+    const fidelityEval = join(root, "private", "fidelity.json");
+    await buildDecisionFidelityEvaluation({
+      blind_answers: blindAnswers, reference_key: referenceKey, output_file: fidelityEval,
+    }, join(root, "repository"));
+    const fidelity = JSON.parse(await readFile(fidelityEval, "utf8"));
+    expect(fidelity.items).toHaveLength(2);
+    expect(fidelity.items[0]).toHaveProperty("actual_next_response");
+
+    const mapping = JSON.parse(await readFile(answerKey, "utf8")).mapping;
+    const blindScores = join(root, "scores.json");
+    await writeFile(blindScores, JSON.stringify({ scores: mapping.map(item => ({
+      prompt_id: item.prompt_id,
+      preference: item.A === "persona" ? "A" : "B",
+      hard_gate_pass_A: true,
+      hard_gate_pass_B: true,
+    })) }));
+    const resultFile = join(root, "private", "result.json");
+    const invalidScores = join(root, "invalid-scores.json");
+    await writeFile(invalidScores, JSON.stringify({ scores: mapping.map(item => ({
+      prompt_id: item.prompt_id,
+      preference: item.A === "persona" ? "A" : "B",
+    })) }));
+    await expect(summarizeDecisionFidelity({
+      blind_scores: invalidScores, answer_key: answerKey,
+      output_file: join(root, "private", "invalid-result.json"),
+      acceptance: { minimum_persona_wins: 2, maximum_hard_gate_failures: 0 },
+    }, join(root, "repository"))).rejects.toThrow("hard-gate scores must be boolean");
+    const result = await summarizeDecisionFidelity({
+      blind_scores: blindScores, answer_key: answerKey, output_file: resultFile,
+      acceptance: { minimum_persona_wins: 2, maximum_hard_gate_failures: 0 },
+    }, join(root, "repository"));
+    expect(result.preference).toEqual({ persona: 2, generic: 0, tie: 0 });
+    expect(result.passed).toBeTrue();
   });
 });

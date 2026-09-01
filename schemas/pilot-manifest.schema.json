@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/liuzl/persona/schemas/pilot-manifest.schema.json",
+  "title": "Private Persona Pilot Manifest",
+  "type": "object",
+  "required": ["schema_version", "pilot_id", "status", "updated_at", "authorization"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "pilot_id": { "type": "string", "pattern": "^pilot-[a-z0-9-]+$" },
+    "status": {
+      "enum": ["source-ready", "persona-draft", "persona-eval-passed", "voice-candidates", "voice-accepted", "agent-draft", "live-test-passed", "published"]
+    },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "authorization": { "type": "object" },
+    "source": { "type": "object" },
+    "persona": { "type": "object" },
+    "voice": { "type": "object" },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "revision": { "type": "integer", "minimum": 1 },
+        "published": { "type": "boolean" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "published" } } },
+      "then": {
+        "required": ["agent"],
+        "properties": {
+          "agent": {
+            "required": ["published", "version"],
+            "properties": { "published": { "const": true } }
+          }
+        }
+      }
+    }
+  ]
+}

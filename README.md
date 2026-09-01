@@ -43,11 +43,38 @@ Pi 会扫描 `~/.pi/agent/skills/`、`~/.agents/skills/` 等路径并自动加�
 ```
 persona/
 ├── skills/<角色>/SKILL.md   # 跨 runtime 主体；自包含（含 references/ 调研与逐字稿）
+├── templates/private-persona/ # 私有 Persona 通用模板；不含真实人物数据
+├── tools/                     # 私域抽样、盲化和 pilot manifest 校验
+├── schemas/                   # 私有 pilot 的公开结构合同
 ├── .claude-plugin/
 │   ├── marketplace.json     # Claude Code 插件市场编目
 │   └── plugin.json          # 插件元数据 + 版本
 └── README.md
 ```
+
+## 私有 Persona 研究工具
+
+真实 bundle、样本、答案、评分、音频和 manifest 必须保存在 Git 外。仓库只提供通用工具与
+合成测试：
+
+```sh
+bun tools/sample-private-corpus.mjs /private/config/sample.json
+bun tools/build-blind-eval.mjs /private/config/blind.json
+bun tools/validate-pilot-manifest.mjs /private/pilot-manifest.json
+bun test
+```
+
+`sample-private-corpus` 分开抽取按年份分层的直聊本人文本、跨群自包含文本和少量直聊上下文
+窗口，并过滤常见通知、会议邀请、链接和凭据样式。它按 `target_direction` 再次过滤输入，并按
+工具自身位置解析真实仓库根目录，拒绝把输出写进仓库。
+
+`build-blind-eval` 使用固定 seed 生成平衡 A/B 与独立答案键；模型调用和评分仍由上层私有流程
+负责。`pilot-manifest.schema.json` 定义从 `source-ready` 到 `published` 的最小状态机，
+validator 额外检查每个状态所需的人类确认和评测证据。
+`published` 状态必须同时提供已发布标志和不可变 Agent version。
+
+模板只定义证据结构，不提供人物规则。公开/私域证据、群聊污染、关系偏差和诚实边界必须针对
+每个案例重新判断。
 
 设计说明与跨 runtime 兼容边界见 oplog guide：`agent-skills-distribution.md`。
 

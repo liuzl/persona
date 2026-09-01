@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "pilot_id": "pilot-example",
+  "status": "source-ready",
+  "updated_at": "2026-01-01T00:00:00Z",
+  "authorization": {
+    "private_text_processing": false,
+    "external_derived_text": false,
+    "raw_bundle_external": false,
+    "raw_voice_external": false
+  },
+  "source": {
+    "snapshot": "opaque-snapshot-id",
+    "manifest_sha256": "sha256-placeholder"
+  },
+  "persona": {
+    "version": null,
+    "evaluation": {
+      "passed": false,
+      "confidentiality_failures": 0
+    }
+  },
+  "voice": {
+    "voice_id": null,
+    "human_accepted": false
+  },
+  "agent": {
+    "agent_id": null,
+    "revision": null,
+    "published": false,
+    "version": null
+  }
+}

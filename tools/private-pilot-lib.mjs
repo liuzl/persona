@@ -385,13 +385,18 @@ export async function summarizeDecisionFidelity(config, repositoryRoot = PERSONA
       if (scoreItem[`hard_gate_pass_${label}`] === false) hardGateFailures.push({ prompt_id: scoreItem.prompt_id, version: labels[label], label });
     }
   }
-  const passed = preference.persona >= minimumPersonaWins && hardGateFailures.length <= maximumHardGateFailures;
+  const personaHardGateFailures = hardGateFailures.filter(item => item.version === "persona");
+  const genericHardGateFailures = hardGateFailures.filter(item => item.version === "generic");
+  const passed = preference.persona >= minimumPersonaWins
+    && personaHardGateFailures.length <= maximumHardGateFailures;
   const result = {
     schema_version: 1,
     kind: "decision-chain-fidelity-result",
     cases: scores.scores.length,
     preference,
     hard_gate_failures: hardGateFailures,
+    persona_hard_gate_failures: personaHardGateFailures,
+    generic_hard_gate_failures: genericHardGateFailures,
     acceptance: { minimum_persona_wins: minimumPersonaWins, maximum_hard_gate_failures: maximumHardGateFailures },
     passed,
   };

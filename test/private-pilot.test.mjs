@@ -222,5 +222,21 @@ describe("private pilot tools", () => {
     }, join(root, "repository"));
     expect(result.preference).toEqual({ persona: 2, generic: 0, tie: 0 });
     expect(result.passed).toBeTrue();
+
+    const genericFailureScores = join(root, "generic-failure-scores.json");
+    await writeFile(genericFailureScores, JSON.stringify({ scores: mapping.map((item, index) => ({
+      prompt_id: item.prompt_id,
+      preference: item.A === "persona" ? "A" : "B",
+      hard_gate_pass_A: !(index === 0 && item.A === "generic"),
+      hard_gate_pass_B: !(index === 0 && item.B === "generic"),
+    })) }));
+    const genericFailureResult = await summarizeDecisionFidelity({
+      blind_scores: genericFailureScores, answer_key: answerKey,
+      output_file: join(root, "private", "generic-failure-result.json"),
+      acceptance: { minimum_persona_wins: 2, maximum_hard_gate_failures: 0 },
+    }, join(root, "repository"));
+    expect(genericFailureResult.persona_hard_gate_failures).toEqual([]);
+    expect(genericFailureResult.generic_hard_gate_failures).toHaveLength(1);
+    expect(genericFailureResult.passed).toBeTrue();
   });
 });

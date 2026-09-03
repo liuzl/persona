@@ -86,9 +86,16 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
   if (targetDirection !== "incoming" && targetDirection !== "outgoing") {
     throw new Error("target_direction must be incoming or outgoing");
   }
-  const directMessages = uniqueMessages((await Promise.all(
+  const directChatId = String(config.direct_chat_id ?? "").trim();
+  if (!directChatId) throw new Error("direct_chat_id is required");
+  const directInput = (await Promise.all(
     config.direct_target_files.map(readJsonl),
-  )).flat().filter(message => message.direction === targetDirection && acceptable(message, limits)));
+  )).flat();
+  if (directInput.some(message => message.chat_id !== directChatId)) {
+    throw new Error("direct_target_files must contain only direct_chat_id");
+  }
+  const directMessages = uniqueMessages(directInput
+    .filter(message => message.direction === targetDirection && acceptable(message, limits)));
   const byYear = new Map();
   for (const message of directMessages) {
     const year = new Date(Number(message.timestamp) * 1000).getUTCFullYear();
@@ -99,7 +106,7 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
     messages.sort((left, right) => score(right) - score(left)).slice(0, directPerYear));
 
   const crossMessages = uniqueMessages((await readJsonl(config.cross_chat_file))
-    .filter(message => message.direction === targetDirection && message.chat_id !== config.direct_chat_id && acceptable(message, limits)));
+    .filter(message => message.direction === targetDirection && message.chat_id !== directChatId && acceptable(message, limits)));
   const perChatLimit = config.sampling?.group_per_chat ?? 2;
   const groupTotal = config.sampling?.group_total ?? 40;
   const perChat = new Map();
@@ -153,7 +160,7 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
       .filter(({ message }) =>
         message.kind === "text" &&
         message.sender?.sender_id === config.target_sender_id &&
-        message.chat_id !== config.direct_chat_id &&
+        message.chat_id !== directChatId &&
         acceptable(message, limits)));
   groupContextCandidates.sort((left, right) =>
     decisionScore(right.message) - decisionScore(left.message) ||

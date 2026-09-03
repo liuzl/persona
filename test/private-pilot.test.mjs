@@ -59,6 +59,10 @@ describe("private pilot tools", () => {
     expect(body).not.toContain("不应归到目标名下");
     expect(body).not.toContain("群聊中的用户消息");
     await expect(samplePrivateCorpus({
+      direct_target_files: [group], direct_context_file: context, cross_chat_file: group,
+      direct_chat_id: "direct", output_file: join(root, "private", "mixed-sample.jsonl"),
+    }, join(root, "repository"))).rejects.toThrow("direct_target_files must contain only direct_chat_id");
+    await expect(samplePrivateCorpus({
       direct_target_files: [direct], direct_context_file: context, cross_chat_file: group,
       direct_chat_id: "direct", output_file: join(PERSONA_REPOSITORY_ROOT, "forbidden.jsonl"),
     })).rejects.toThrow("outside the repository");

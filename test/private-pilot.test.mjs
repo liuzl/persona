@@ -55,6 +55,9 @@ describe("private pilot tools", () => {
     expect(summary.group_selected).toBe(1);
     const body = await readFile(output, "utf8");
     expect(body).toContain("direct-context-window");
+    const rows = body.trim().split("\n").map(JSON.parse);
+    expect(rows.find(row => row.lane === "direct-target")).toMatchObject({ message_id: "d1", chat_id: "direct" });
+    expect(rows.find(row => row.lane === "direct-context-window")).toMatchObject({ chat_id: "direct", anchor_message_id: "d3" });
     expect(body).not.toContain("通知全文如下");
     expect(body).not.toContain("不应归到目标名下");
     expect(body).not.toContain("群聊中的用户消息");
@@ -119,6 +122,7 @@ describe("private pilot tools", () => {
     expect(summary.group_context_chats_selected).toBe(1);
     const rows = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
     const window = rows.find(row => row.lane === "group-context-window");
+    expect(window).toMatchObject({ chat_id: "group-1", anchor_message_id: "g1" });
     expect(window.messages.map(item => item.role)).toEqual(["other", "target", "other"]);
     expect(JSON.stringify(window)).toContain("不能成为以后的规则");
     expect(JSON.stringify(window)).not.toContain("会议通知");

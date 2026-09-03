@@ -125,12 +125,16 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
     .sort((left, right) => score(right) - score(left)).slice(0, windowTotal);
   const windows = anchors.map(anchor => {
     const index = contextIndex.get(anchor.message_id);
-    return context.slice(Math.max(0, index - 1), Math.min(context.length, index + 2))
-      .map(message => ({
+    return {
+      chat_id: anchor.chat_id,
+      anchor_message_id: anchor.message_id,
+      messages: context.slice(Math.max(0, index - 1), Math.min(context.length, index + 2))
+        .map(message => ({
         role: message.direction === targetDirection ? "target" : "user",
         timestamp: message.timestamp,
         text: messageText(message),
-      })).filter(item => item.text);
+        })).filter(item => item.text),
+    };
   });
 
   const groupContextFiles = config.group_context_files ?? [];
@@ -179,6 +183,8 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
   }
   const groupContextWindows = selectedContextAnchors.map(anchor => ({
     lane: "group-context-window",
+    chat_id: anchor.message.chat_id,
+    anchor_message_id: anchor.message.message_id,
     anchor_timestamp: anchor.message.timestamp,
     messages: anchor.source.messages
       .slice(Math.max(0, anchor.index - groupContextRadius), anchor.index + groupContextRadius + 1)
@@ -192,9 +198,9 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
   })).filter(window =>
     window.messages.length >= 2 && window.messages.some(item => item.role === "target"));
   const rows = [
-    ...selectedDirect.map(message => ({ lane: "direct-target", year: new Date(message.timestamp * 1000).getUTCFullYear(), timestamp: message.timestamp, text: messageText(message) })),
-    ...selectedGroup.map(message => ({ lane: "group-target", timestamp: message.timestamp, text: messageText(message) })),
-    ...windows.map((messages, index) => ({ lane: "direct-context-window", window_index: index + 1, messages })),
+    ...selectedDirect.map(message => ({ lane: "direct-target", message_id: message.message_id, chat_id: message.chat_id, year: new Date(message.timestamp * 1000).getUTCFullYear(), timestamp: message.timestamp, text: messageText(message) })),
+    ...selectedGroup.map(message => ({ lane: "group-target", message_id: message.message_id, chat_id: message.chat_id, timestamp: message.timestamp, text: messageText(message) })),
+    ...windows.map((window, index) => ({ lane: "direct-context-window", window_index: index + 1, ...window })),
     ...groupContextWindows.map((window, index) => ({ ...window, window_index: index + 1 })),
   ];
   const outputFile = await ensurePrivateOutput(config.output_file, repositoryRoot);

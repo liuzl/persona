@@ -88,6 +88,11 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
   }
   const directChatId = String(config.direct_chat_id ?? "").trim();
   if (!directChatId) throw new Error("direct_chat_id is required");
+  const excludeChatIds = config.exclude_chat_ids ?? [];
+  if (!Array.isArray(excludeChatIds) || excludeChatIds.some(value => typeof value !== "string" || !value)) {
+    throw new Error("exclude_chat_ids must be an array of non-empty strings");
+  }
+  const excludedChats = new Set(excludeChatIds);
   const directInput = (await Promise.all(
     config.direct_target_files.map(readJsonl),
   )).flat();
@@ -105,8 +110,14 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
   const selectedDirect = [...byYear.entries()].flatMap(([, messages]) =>
     messages.sort((left, right) => score(right) - score(left)).slice(0, directPerYear));
 
-  const crossMessages = uniqueMessages((await readJsonl(config.cross_chat_file))
-    .filter(message => message.direction === targetDirection && message.chat_id !== directChatId && acceptable(message, limits)));
+  const crossInput = await readJsonl(config.cross_chat_file);
+  if (config.target_sender_id && crossInput.some(message =>
+    message.direction === targetDirection && message.sender?.sender_id !== config.target_sender_id)) {
+    throw new Error("cross_chat_file must contain only target_sender_id for target direction");
+  }
+  const crossMessages = uniqueMessages(crossInput
+    .filter(message => message.direction === targetDirection && message.chat_id !== directChatId &&
+      !excludedChats.has(message.chat_id) && acceptable(message, limits)));
   const perChatLimit = config.sampling?.group_per_chat ?? 2;
   const groupTotal = config.sampling?.group_total ?? 40;
   const perChat = new Map();
@@ -165,6 +176,7 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
         message.kind === "text" &&
         message.sender?.sender_id === config.target_sender_id &&
         message.chat_id !== directChatId &&
+        !excludedChats.has(message.chat_id) &&
         acceptable(message, limits)));
   groupContextCandidates.sort((left, right) =>
     decisionScore(right.message) - decisionScore(left.message) ||
@@ -217,6 +229,7 @@ export async function samplePrivateCorpus(config, repositoryRoot = PERSONA_REPOS
     group_context_eligible: groupContextCandidates.length,
     group_context_windows: groupContextWindows.length,
     group_context_chats_selected: new Set(selectedContextAnchors.map(item => item.message.chat_id)).size,
+    excluded_chats: excludedChats.size,
     output_rows: rows.length,
   };
 }

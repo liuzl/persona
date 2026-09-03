@@ -120,6 +120,7 @@ describe("private pilot tools", () => {
     expect(summary.group_context_eligible).toBe(1);
     expect(summary.group_context_windows).toBe(1);
     expect(summary.group_context_chats_selected).toBe(1);
+    expect(summary.excluded_chats).toBe(0);
     const rows = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
     const window = rows.find(row => row.lane === "group-context-window");
     expect(window).toMatchObject({ chat_id: "group-1", anchor_message_id: "g1" });
@@ -138,6 +139,24 @@ describe("private pilot tools", () => {
     }, join(root, "repository"));
     expect(disabled.group_context_windows).toBe(0);
     expect(await readFile(disabledOutput, "utf8")).not.toContain("group-context-window");
+
+    const excludedOutput = join(root, "private", "sample-excluded.jsonl");
+    const excluded = await samplePrivateCorpus({
+      direct_target_files: [direct], direct_context_file: context,
+      cross_chat_file: cross, group_context_files: [groupContext], target_sender_id: "target",
+      direct_chat_id: "direct", exclude_chat_ids: ["group-1"], output_file: excludedOutput,
+      sampling: { direct_per_year: 1, group_total: 10, context_windows: 0,
+        group_context_windows: 10, group_context_per_chat: 10, group_context_radius: 1 },
+    }, join(root, "repository"));
+    expect(excluded.excluded_chats).toBe(1);
+    expect(excluded.group_selected).toBe(0);
+    expect(excluded.group_context_windows).toBe(0);
+    expect(await readFile(excludedOutput, "utf8")).not.toContain("group-1");
+    await expect(samplePrivateCorpus({
+      direct_target_files: [direct], direct_context_file: context,
+      cross_chat_file: groupContext, target_sender_id: "target",
+      direct_chat_id: "direct", output_file: join(root, "private", "mixed-sender.jsonl"),
+    }, join(root, "repository"))).rejects.toThrow("cross_chat_file must contain only target_sender_id");
   });
 
   test("validates state-dependent pilot evidence", () => {
